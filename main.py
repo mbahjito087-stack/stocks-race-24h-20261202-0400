@@ -110,11 +110,16 @@ class Bot:
                 ast.kind = None
                 ast.banked = False
 
-        # 2. Record this batch's closes.
+        # 2. Record this batch's closes. A minute in which the recorder
+        # took no sample of an asset has no bar for it, so track which
+        # assets actually sent one: state.close() would otherwise hand
+        # back a stale close from an earlier minute.
+        present = set()
         for bar in batch["bars"]:
             ast = self.assets.get(bar["symbol"])
             if ast is not None:
                 ast.note_close(int(bar["c"]))
+                present.add(bar["symbol"])
 
         if state.warming_up:
             return []
@@ -124,6 +129,11 @@ class Bot:
         for sym in state.symbols:
             ast = self.assets[sym]
             held = state.positions.get(sym)
+            if sym not in present:
+                # No bar for this asset this minute: its latest close is
+                # stale, so neither enter nor exit on it. Per-asset state
+                # (closes, EMA, held bars) is untouched until its next bar.
+                continue
             price = state.close(sym)
             if price is None:
                 continue
